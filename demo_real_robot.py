@@ -26,7 +26,7 @@ from diffusion_policy.real_world.mello_teleop import MelloTeleopInterface, Dummy
 @click.command()
 @click.option('--output', '-o', required=True, help="Directory to save demonstration dataset.")
 @click.option('--robot_ip', '-ri', required=True, help="UR5's IP address e.g. 192.168.0.204")
-@click.option('--mello_port', '-mp', default='/dev/serial/by-id/usb-M5Stack_Technology_Co.__Ltd_M5Stack_UiFlow_2.0_24587ce945900000-if00', help="Mello device serial port")
+@click.option('--mello_port', '-mp', default='/dev/ttyUSB0', help="Mello device serial port")
 @click.option('--vis_camera_idx', default=0, type=int, help="Which RealSense camera to visualize.")
 @click.option('--init_joints', '-j', is_flag=True, default=False, help="Whether to initialize robot joint configuration in the beginning.")
 @click.option('--frequency', '-f', default=10, type=float, help="Control frequency in Hz.")
@@ -34,15 +34,14 @@ from diffusion_policy.real_world.mello_teleop import MelloTeleopInterface, Dummy
 @click.option('--debug', is_flag=True, help="Use dummy Mello interface with fixed joint positions for testing.")
 @click.option('--osc_kp_pos', default=1000.0, type=float, help="OSC position stiffness (default 1000)")
 @click.option('--osc_kp_rot', default=50.0, type=float, help="OSC rotation stiffness (default 50)")
+
 def main(output, robot_ip, mello_port, vis_camera_idx, init_joints, frequency, command_latency, debug, osc_kp_pos, osc_kp_rot):
 
     configs = [
         json.load(open("diffusion_policy/real_world/realsense_config/"
                       "455_front.json")),
-        json.load(open("diffusion_policy/real_world/realsense_config/"
-                      "435_side.json")),
-        json.load(open("diffusion_policy/real_world/realsense_config/"
-                      "415_wrist.json"))
+        json.load(open ("diffusion_policy/real_world/realsense_config/"
+                      "515_wrist.json"))
     ]
 
     dt = 1/frequency
@@ -55,14 +54,14 @@ def main(output, robot_ip, mello_port, vis_camera_idx, init_joints, frequency, c
                 output_dir=output, 
                 robot_ip=robot_ip,
                 obs_image_resolution=(640,480),
-                camera_serial_numbers=['215122255213', '832112070487',
-                        '746112060198'],
+                camera_serial_numbers=['213622300862','f1480831'],
+                # camera_serial_numbers=[],
                 camera_configs=configs,
                 frequency=frequency,
                 init_joints=init_joints,
                 enable_multi_cam_vis=True,
                 record_raw_video=True,
-                thread_per_video=3,
+                thread_per_video=2,
                 video_crf=21,
                 shm_manager=shm_manager,
                 osc_kp_pos=osc_kp_pos,
@@ -108,7 +107,11 @@ def main(output, robot_ip, mello_port, vis_camera_idx, init_joints, frequency, c
                 stage = key_counter[Key.space]
 
                 # visualize
-                vis_img = obs[f'camera_{vis_camera_idx}'][-1,:,:,::-1].copy()
+                # vis_img = obs[f'camera_{vis_camera_idx}'][-1,:,:,::-1].copy()
+                # camera_keys = ['front_rgb', 'side_rgb']
+                camera_keys = ['camera_0', 'camera_1']
+                vis_key = camera_keys[vis_camera_idx]
+                vis_img = obs[vis_key][-1, :, :, ::-1].copy()
                 episode_id = env.replay_buffer.n_episodes
                 text = f'Episode: {episode_id}, Stage: {stage}'
                 if is_recording:

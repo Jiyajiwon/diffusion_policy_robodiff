@@ -21,6 +21,7 @@ class PushTImageDataset(BaseImageDataset):
             max_train_episodes=None
             ):
         
+        print(zarr_path)
         super().__init__()
         self.replay_buffer = ReplayBuffer.copy_from_path(
             zarr_path, keys=['img', 'state', 'action'])

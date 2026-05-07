@@ -50,7 +50,8 @@ class RealEnv:
             action_mode='joint',  # 'joint' or 'cartesian' (direct Cartesian OSC)
             # robot
             init_joints=True,
-            custom_init_joints=None,  # Custom initial joint positions
+            # custom_init_joints=None,  # Custom initial joint positions
+            custom_init_joints=np.array([-35.9219,-86.2271,97.8345,-106.0503,-87.2940,-355.9448])  / 180 * np.pi,  # Custom initial joint positions
             # OSC parameters
             osc_kp_pos=1000.0,
             osc_kp_rot=50.0,
@@ -78,6 +79,8 @@ class RealEnv:
         zarr_path = str(output_dir.joinpath('replay_buffer.zarr').absolute())
         replay_buffer = ReplayBuffer.create_from_path(
             zarr_path=zarr_path, mode='a')
+
+        print(camera_serial_numbers)    
 
         if shm_manager is None:
             shm_manager = SharedMemoryManager()
@@ -182,7 +185,8 @@ class RealEnv:
             frequency=500,
             launch_timeout=3,
             joints_init=j_init,
-            joints_init_speed=1.05,
+            # joints_init_speed=1.05,
+            joints_init_speed=0.2,
             soft_real_time=False,
             verbose=False,
             receive_keys=None,
@@ -222,6 +226,11 @@ class RealEnv:
     # ======== start-stop API =============
     @property
     def is_ready(self):
+        # print("=="*  10)
+        # print(f'realsense_is_ready: {self.realsense.is_ready}')
+        # print(f'robot_is_ready: {self.robot.is_ready}')
+        # print("==" * 10)
+        # return True
         return self.realsense.is_ready and self.robot.is_ready
     
     def start(self, wait=True):
@@ -293,12 +302,19 @@ class RealEnv:
                     this_idx = is_before_idxs[-1]
                 this_idxs.append(this_idx)
             # remap key
+            # if camera_idx == 0:
+            #     camera_obs[f'front_rgb'] = value['color'][this_idxs]
+            # elif camera_idx == 1:
+            #     camera_obs[f'side_rgb'] = value['color'][this_idxs]
+            # else:
+            #     camera_obs[f'wrist_rgb'] = value['color'][this_idxs]
             if camera_idx == 0:
-                camera_obs[f'front_rgb'] = value['color'][this_idxs]
+                camera_obs[f'camera_0'] = value['color'][this_idxs]
             elif camera_idx == 1:
-                camera_obs[f'side_rgb'] = value['color'][this_idxs]
-            else:
-                camera_obs[f'wrist_rgb'] = value['color'][this_idxs]
+                camera_obs[f'camera_1'] = value['color'][this_idxs]
+            # else:
+            #     camera_obs[f'wrist_rgb'] = value['color'][this_idxs]
+
         
         # align robot obs
         robot_timestamps = last_robot_data['robot_receive_timestamp']

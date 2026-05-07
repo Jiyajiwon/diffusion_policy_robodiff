@@ -309,11 +309,29 @@ class SingleRealsense(mp.Process):
             d.set_option(rs.option.global_time_enabled, 1)
 
             # setup advanced mode
+            # if self.advanced_mode_config is not None:
+            #     json_text = json.dumps(self.advanced_mode_config)
+            #     device = pipeline_profile.get_device()
+            #     advanced_mode = rs.rs400_advanced_mode(device)
+            #     advanced_mode.load_json(json_text)
+
+            # setup advanced mode
             if self.advanced_mode_config is not None:
-                json_text = json.dumps(self.advanced_mode_config)
                 device = pipeline_profile.get_device()
-                advanced_mode = rs.rs400_advanced_mode(device)
-                advanced_mode.load_json(json_text)
+                product_line = device.get_info(rs.camera_info.product_line)
+                name = device.get_info(rs.camera_info.name)
+                serial = device.get_info(rs.camera_info.serial_number)
+
+                if product_line == "D400":
+                    json_text = json.dumps(self.advanced_mode_config)
+                    advanced_mode = rs.rs400_advanced_mode(device)
+                    advanced_mode.load_json(json_text)
+                    print(f"[SingleRealsense {serial}] Loaded D400 advanced config for {name}")
+                else:
+                    print(
+                        f"[SingleRealsense {serial}] Skipping rs400_advanced_mode for "
+                        f"{name} / product_line={product_line}"
+                    )
 
             # get
             color_stream = pipeline_profile.get_stream(rs.stream.color)

@@ -9,8 +9,11 @@ def get_real_obs_dict(
         ) -> Dict[str, np.ndarray]:
     obs_dict_np = dict()
     obs_shape_meta = shape_meta['obs']
+    # print(obs_shape_meta)
     for key, attr in obs_shape_meta.items():
-        if 'rgb' in key:
+        # print(f'{key}: {attr}')
+        # if 'rgb' in key:
+        if 'camera' in key:
             this_imgs_in = env_obs[key]
             t,hi,wi,ci = this_imgs_in.shape
             co,ho,wo = attr['shape']
@@ -36,8 +39,11 @@ def get_real_obs_resolution(
         ) -> Tuple[int, int]:
     out_res = None
     obs_shape_meta = shape_meta['obs']
+    # print(obs_shape_meta)
     for key, attr in obs_shape_meta.items():
-        if 'rgb' in key:
+        # print(f'{key}: {attr}')
+        # if 'rgb' in key:
+        if 'camera' in key:
             co,ho,wo = attr['shape']
             if out_res is None:
                 out_res = (wo, ho)

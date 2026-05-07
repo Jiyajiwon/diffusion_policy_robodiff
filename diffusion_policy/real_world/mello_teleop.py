@@ -9,6 +9,10 @@ import serial
 import threading
 import time
 
+import numpy as np
+
+from gello.agents.gello_agent import GelloAgent
+
 
 class DummyMelloTeleopInterface:
     """Returns fixed joint positions for testing (no Mello device)."""
@@ -39,11 +43,13 @@ class DummyMelloTeleopInterface:
 
 class MelloTeleopInterface:
     """Reads joint positions and gripper from Mello over serial; use as context manager."""
-    def __init__(self, port='/dev/serial/by-id/usb-M5Stack_Technology_Co.__Ltd_M5Stack_UiFlow_2.0_24587ce945900000-if00', baudrate=115200):
+    def __init__(self, port='/dev/ttyUSB0', baudrate=115200):
         self.port = port
         self.baudrate = baudrate
         self.serial = None
-        self._setup_serial()
+        # self._setup_serial()
+        # gello
+        self.gello_agent = GelloAgent(port=port)
         # Initialize previous values
         self.prev_joints = [0] * 6
         self.prev_gripper = 0
@@ -73,32 +79,35 @@ class MelloTeleopInterface:
         """Background thread to continuously read from serial port."""
         while self.running:
             try:
-                if self.serial.in_waiting:
-                    line = self.serial.readline().decode('utf-8').strip()
-                    try:
-                        data = ast.literal_eval(line)
-                        joint_positions = data.get('joint_positions:', [0]*7)
-                        
-                        # Take first 6 values for joints (in degrees) and convert to radians
-                        joints_deg = joint_positions[:6]
-                        # Negate joint 2 (index 2)
-                        joints_deg[2] = -1 * joints_deg[2]
-                        joints_rad = self._degrees_to_radians(joints_deg)
-                        
-                        # Get gripper value (last value)
-                        gripper_value = joint_positions[-1] if len(joint_positions) > 6 else self.prev_gripper
-                        
-                        # Update values if joints are not all zeros
-                        if not all(j == 0 for j in joints_rad):
-                            self.prev_joints = joints_rad
-                        self.prev_gripper = gripper_value
-                        
-                        # Convert gripper value to 1 (open) or -1 (closed)
-                        gripper_state = 1 if gripper_value >= 0 else -1
-                        self.latest_values = self.prev_joints + [gripper_state]
-                        
-                    except (ValueError, SyntaxError) as e:
-                        print(f"Error parsing serial data: {e}")
+                # joint_positions = data.get('joint_positions:', [0]*7)
+                joint_positions = self.gello_agent._robot.get_joint_state()
+                # Take first 6 values for joints (in degrees) and convert to radians
+                # joints_deg = joint_positions[:6]
+                joints_rad = joint_positions[:6]
+                # Negate joint 2 (index 2)
+                # joints_rad[2] = -1 * joints_rad[2]
+                # joints_rad[1] = -1 * joints_rad[1]
+                # joints_rad = self._degrees_to_radians(joints_deg)
+                
+                # Get gripper value (last value)
+                gripper_value = joint_positions[-1] if len(joint_positions) > 6 else self.prev_gripper
+                
+                # Update values if joints are not all zeros
+                if not all(j == 0 for j in joints_rad):
+                    self.prev_joints = joints_rad
+                self.prev_gripper = gripper_value
+                
+                # Convert gripper value to 1 (open) or -1 (closed)
+                gripper_state = -1 if gripper_value >= 0.5 else 1
+                self.latest_values = np.append(self.prev_joints, gripper_state)
+                # import pdb; pdb.set_trace()
+                # print('--------------------------------')
+                # print(f'joints_rad: {joints_rad}')
+                # print(f'gripper_state: {gripper_state}')
+                # print(f'self.latest_values: {self.latest_values}')
+                # print(f'self.prev_joints: {self.prev_joints}')
+                # print(f'self.prev_gripper: {self.prev_gripper}')
+                # print('--------------------------------')
             except Exception as e:
                 print(f"Error reading serial data: {e}")
             time.sleep(0.01)  # Small sleep to prevent busy waiting

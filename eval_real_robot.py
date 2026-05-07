@@ -35,7 +35,7 @@ import pathlib
 import skvideo.io
 from omegaconf import OmegaConf
 from diffusion_policy.real_world.real_env import RealEnv
-from diffusion_policy.real_world.spacemouse_shared_memory import Spacemouse
+# from diffusion_policy.real_world.spacemouse_shared_memory import Spacemouse
 from diffusion_policy.common.precise_sleep import precise_wait
 from diffusion_policy.real_world.real_inference_util import (
     get_real_obs_resolution, 
@@ -108,7 +108,7 @@ def compute_calibrated_ee_pose(joint_positions):
               help='Match specific episode from the match dataset')
 @click.option('--vis_camera_idx', default=0, type=int, 
               help="Which RealSense camera to visualize.")
-@click.option('--init_joints', '-j', is_flag=True, default=False, 
+@click.option('--init_joints', '-j', is_flag=True, default=True, 
               help="Whether to initialize robot joint configuration in the "
                    "beginning.")
 @click.option('--steps_per_inference', '-si', default=1, type=int, 
@@ -175,19 +175,24 @@ def main(input, output, robot_ip, match_dataset, match_episode,
     # load checkpoint
     device = TorchUtils.get_torch_device(try_to_use_cuda=True)
     configs = [
+        # json.load(open("diffusion_policy/real_world/realsense_config/"
+        #               "455_front.json")),
+        # json.load(open("diffusion_policy/real_world/realsense_config/"
+        #               "435_side.json")),
+        # json.load(open("diffusion_policy/real_world/realsense_config/"
+        #               "415_wrist.json"))
         json.load(open("diffusion_policy/real_world/realsense_config/"
                       "455_front.json")),
-        json.load(open("diffusion_policy/real_world/realsense_config/"
-                      "435_side.json")),
-        json.load(open("diffusion_policy/real_world/realsense_config/"
-                      "415_wrist.json"))
+        json.load(open ("diffusion_policy/real_world/realsense_config/"
+                      "515_wrist.json"))
+
     ]
 
     ckpt_path = input
     payload = torch.load(open(ckpt_path, 'rb'), pickle_module=dill)
     cfg = payload['cfg']
     cls = hydra.utils.get_class(cfg._target_)
-    cfg['policy']['obs_encoder']['extra_randomizations'] = []
+    # cfg['policy']['obs_encoder']['extra_randomizations'] = []
     workspace = cls(cfg)
     workspace: BaseWorkspace
     workspace.load_payload(payload, exclude_keys=None, include_keys=None)
@@ -208,6 +213,7 @@ def main(input, output, robot_ip, match_dataset, match_episode,
     # setup experiments
     dt = 1/frequency
     obs_res = get_real_obs_resolution(cfg['task']['shape_meta'])
+    print("Observation resolution: ", obs_res)
     n_obs_steps = cfg['n_obs_steps']
     n_action_steps = cfg['n_action_steps']
     print("n_obs_steps: ", n_obs_steps)
@@ -215,7 +221,7 @@ def main(input, output, robot_ip, match_dataset, match_episode,
     print("n_action_steps: ", n_action_steps)
 
     with SharedMemoryManager() as shm_manager:
-        with Spacemouse(shm_manager=shm_manager) as sm, RealEnv(
+        with RealEnv(
             output_dir=output, 
             robot_ip=robot_ip, 
             frequency=frequency,
@@ -227,11 +233,10 @@ def main(input, output, robot_ip, match_dataset, match_episode,
             record_raw_video=True,
             rolling_action_buffer=True,
             action_mode='cartesian',
-            camera_serial_numbers=['215122255213', '832112070487',
-                                  '746112060198'],
+            camera_serial_numbers=['213622300862','f1480831'],
             camera_configs=configs,
             # number of threads per camera view for video recording (H.264)
-            thread_per_video=3,
+            thread_per_video=2,
             # video recording quality, lower is better (but slower).
             video_crf=21,
             shm_manager=shm_manager) as env:
@@ -324,7 +329,9 @@ def main(input, output, robot_ip, match_dataset, match_episode,
 
                         # Capture frames for video if enabled (streamed to disk in real-time)
                         if save_video:
-                            camera_names = ['front_rgb', 'side_rgb', 'wrist_rgb']
+                            # camera_names = ['front_rgb', 'side_rgb']
+                            camera_names = ['camera_0', 'camera_1']
+
                             imgs = []
                             for cam_name in camera_names:
                                 if cam_name in obs:
@@ -332,7 +339,7 @@ def main(input, output, robot_ip, match_dataset, match_episode,
                                     if img.dtype == np.float32 or img.dtype == np.float64:
                                         img = (img * 255).clip(0, 255).astype(np.uint8)
                                     imgs.append(img)
-                            if len(imgs) == 3:
+                            if len(imgs) == 2:
                                 frame = np.concatenate(imgs, axis=1)
                                 if episode_video_writer is not None:
                                     episode_video_writer.append_data(frame)
@@ -347,8 +354,12 @@ def main(input, output, robot_ip, match_dataset, match_episode,
                             obs_dict = dict_apply(obs_dict_np,
                                 lambda x: torch.from_numpy(x).unsqueeze(0).to(device))
                             result = policy.predict_action(obs_dict)
-                            action = result['action'][0:1].detach().to('cpu').numpy()
-                        
+                            # action = result['action'][0:1].detach().to('cpu').numpy()
+                            action = result['action'][0].detach().to('cpu').numpy()
+                            # print('action.shape: ', action.shape)
+                            action = action[:steps_per_inference]
+
+
                         # action shape: (N, 7) where [:, :6] is Cartesian delta, [:, 6] is gripper
                         raw_arm_action = action[:, :6]  # Raw network output (pre-scale)
                         if action_noise > 0:
@@ -380,16 +391,45 @@ def main(input, output, robot_ip, match_dataset, match_episode,
                         raw_actions = np.concatenate([raw_arm_action, gripper_actions], axis=1)  # for last_arm_action obs
 
                         # Cartesian OSC: scale delta, compute absolute target from observed pose
-                        scaled_delta = raw_arm_action * CARTESIAN_SCALE
-                        obs_jp = obs['arm_joint_pos'][-1]
-                        obs_pos, obs_quat = get_ee_pose(obs_jp)
-                        tgt_pos, tgt_quat = apply_delta_pose(obs_pos, obs_quat, scaled_delta[0])
-                        tgt_aa = quat_to_axis_angle(tgt_quat)
-                        abs_target = np.concatenate([tgt_pos, tgt_aa])[None]  # (1, 6)
-                        target_actions = np.concatenate([abs_target, gripper_actions], axis=1)
+                        # scaled_delta = raw_arm_action * CARTESIAN_SCALE
+                        # obs_jp = obs['arm_joint_pos'][-1]
+                        # obs_pos, obs_quat = get_ee_pose(obs_jp)
+                        # tgt_pos, tgt_quat = apply_delta_pose(obs_pos, obs_quat, scaled_delta[0])
+                        # tgt_aa = quat_to_axis_angle(tgt_quat)
+                        # abs_target = np.concatenate([tgt_pos, tgt_aa])[None]  # (1, 6)
+                        # target_actions = np.concatenate([abs_target, gripper_actions], axis=1)
 
-                        if collect_sysid:
-                            sysid_records.append((obs_jp.copy(), tgt_pos.copy(), tgt_quat.copy()))
+                        # Cartesian OSC: scale delta, compute absolute targets from observed pose
+                        scaled_delta = raw_arm_action * CARTESIAN_SCALE
+
+                        obs_jp = obs['arm_joint_pos'][-1]
+                        cur_pos, cur_quat = get_ee_pose(obs_jp)
+
+                        abs_targets = []
+                        target_pos = cur_pos.copy()
+                        target_quat = cur_quat.copy()
+
+                        for i in range(len(scaled_delta)):
+                            target_pos, target_quat = apply_delta_pose(
+                                target_pos,
+                                target_quat,
+                                scaled_delta[i]
+                            )
+                            target_aa = quat_to_axis_angle(target_quat)
+                            abs_targets.append(np.concatenate([target_pos, target_aa]))
+
+                            if collect_sysid:
+                                sysid_records.append((
+                                    obs_jp.copy(),
+                                    target_pos.copy(),
+                                    target_quat.copy()
+                                ))
+
+                        abs_target = np.stack(abs_targets, axis=0)
+                        target_actions = np.concatenate([abs_target, gripper_actions], axis=1)
+                      
+                        # if collect_sysid:
+                        #     sysid_records.append((obs_jp.copy(), tgt_pos.copy(), tgt_quat.copy()))
 
                         # deal with timing
                         action_timestamps = (np.arange(len(action), dtype=np.float64)
@@ -420,7 +460,7 @@ def main(input, output, robot_ip, match_dataset, match_episode,
 
                         # Visualize camera feed for key detection
                         episode_id = env.replay_buffer.n_episodes
-                        camera_key = 'side_rgb'
+                        camera_key = 'camera_0'
                         if camera_key in obs:
                             vis_img = obs[camera_key][-1]
                             text = 'Episode: {}, Time: {:.1f}'.format(
